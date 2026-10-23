@@ -88,7 +88,7 @@ class Runner:
                 path = output.write(lido_message)
                 logger.debug('%s', os.path.normpath(path))
                 message_archive.save(message)
-                logger.info('message processed and archived ' + self.message_fmt(message))
+                logger.info('message processed and archived %s', self.message_fmt(message))
         rv = dict(
             message = message,
             extract_data = extract_data,
@@ -146,6 +146,7 @@ class Runner:
         schema = schema_class()
         for message in source.itermessages():
             if not message_filter.filter(message):
+                logger.info('message excluded by filter: %s', self.message_fmt(message))
                 continue
             step_result = self.process_message(
                 message,
