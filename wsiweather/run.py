@@ -55,6 +55,7 @@ def run(config, logger):
 
             # Move processed file.
             shutil.move(source_path, config.move_original)
+            logger.info('move: %s to %s', source_path, config.move_original)
 
             # Archive hash of path and filename.
             with open(config.archive_path, 'a') as archive_file:
