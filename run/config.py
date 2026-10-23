@@ -296,6 +296,15 @@ class GraphArchiveMessageFilter(
     def __init__(self, archive, subject=None):
         self.archive = archive
         self.subject = subject
+        self.archived = None
+
+    def save(self, message):
+        sha1 = self.hash_message(message).hexdigest()
+        with open(self.archive, 'a') as archive_file:
+            archive_file.write(sha1 + '\n')
+
+        if self.archived is not None:
+            self.archived.add(sha1)
 
     def filter(self, message):
         """
@@ -303,19 +312,21 @@ class GraphArchiveMessageFilter(
         """
         from pathlib import Path
 
+        if self.archived is None:
+            path = Path(self.archive)
+            if not path.exists():
+                self.archived = set()
+            else:
+                with open(self.archive) as archive_file:
+                    self.archived = set(line.strip() for line in archive_file.readlines())
+
         subject = self.subject
         if subject is None:
             subject = lambda s: True
 
-        path = Path(self.archive)
-        if not path.exists():
-            return True
-
-        with open(self.archive) as archive_file:
-            archived = set(line.strip() for line in archive_file.readlines())
-            sha1 = self.hash_message(message)
-            not_in_archive = sha1.hexdigest() not in archived
-            return not_in_archive and subject(message.subject)
+        sha1 = self.hash_message(message)
+        not_in_archive = sha1.hexdigest() not in self.archived
+        return not_in_archive and subject(message.subject)
 
 
 class StreamOutput(Output):
