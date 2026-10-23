@@ -142,7 +142,7 @@ class Runner:
         Run in steps with explicitly passed values for use in apps that want this control.
         """
         if airline_mapping:
-            self.process_aircraft_registration_airline_mapping(config)
+            self.process_aircraft_registration_airline_mapping(airline_mapping)
         schema = schema_class()
         for message in source.itermessages():
             if not message_filter.filter(message):
@@ -182,7 +182,8 @@ class Runner:
             output,
             message_archive,
             message_class,
-            raise_exc
+            raise_exc,
+            airline_mapping = airline_mapping,
         )
         results = []
         for step_result in generator:
