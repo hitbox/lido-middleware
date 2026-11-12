@@ -25,7 +25,7 @@ class Runner:
     """
 
     # format for how messages get logged, nothing to do with processing or extracting.
-    message_fmt = '{0.date:%Y-%m-%d %H:%M:%S} {0.subject!r}'.format
+    message_fmt = '{0.date:%Y-%m-%d %H:%M:%S} subject={0.subject!r}'.format
 
     def __init__(self, message_fmt=None):
         self.message_fmt = message_fmt or self.message_fmt
