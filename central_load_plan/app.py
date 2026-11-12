@@ -117,8 +117,12 @@ class CLPApp:
         # Continue if file is not empty and older than minimum_age.
         status = os.stat(source_path)
         if status.st_size == 0:
-            logger.info(f'ignore empty {source_path}')
+            logger.debug('ignore empty %s', source_path)
             return
+
+        mtime_age = time.time() - status.st_mtime
+        if mtime_age < 10:
+            logger.debug('ignore less than ten seconds old %s', source_path)
 
         diff = abs(time.time() - status.st_mtime)
         if self.minimum_age is not None and diff <= self.minimum_age:
