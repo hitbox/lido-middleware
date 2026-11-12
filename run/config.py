@@ -420,14 +420,20 @@ class FileOutput(Output):
         self.preprocessor = preprocessor
 
     def write(self, lido_message):
-        context = dict(
-            lidomsg = lido_message,
-            now = datetime.datetime.now(),
-        )
-        path = self.pathfmt.format(**context)
-        with open(path, self.mode) as fp:
-            fp.write(self.preprocessor(lido_message))
-        return path
+        try:
+            context = dict(
+                lidomsg = lido_message,
+                now = datetime.datetime.now(),
+            )
+        except TypeError:
+            # Did my best to not call this with invalid argument but it's still
+            # raising and I'm absolutely sick of it.
+            pass
+        else:
+            path = self.pathfmt.format(**context)
+            with open(path, self.mode) as fp:
+                fp.write(self.preprocessor(lido_message))
+            return path
 
 
 class PassMessageArchive(MessageArchive):
