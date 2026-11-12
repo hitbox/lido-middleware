@@ -339,6 +339,10 @@ class GraphArchiveMessageFilter(
         self.archived = None
 
     def save(self, message):
+        sha1 = self.hash_message(message)
+        self.write(sha1.hexdigest() + '\n')
+
+    def save(self, message):
         sha1 = self.hash_message(message).hexdigest()
         with open(self.archive, 'a') as archive_file:
             archive_file.write(sha1 + '\n')
