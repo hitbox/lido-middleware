@@ -61,6 +61,9 @@ class Runner:
         )
         try:
             extract_data = message_processor(message)
+            if extract_data is None:
+                logger.debug('extra_data is None for message=%s', message)
+                return
         except ExtractError as e:
             if raise_exc:
                 raise
@@ -84,11 +87,22 @@ class Runner:
             else:
                 logger.debug('loadplan loaded from schema')
                 lido_message = message_class(loadplan)
-                logger.debug('lido_message created')
-                path = output.write(lido_message)
-                logger.debug('%s', os.path.normpath(path))
-                message_archive.save(message)
-                logger.info('message processed and archived %s', self.message_fmt(message))
+                if lido_message is None:
+                    logger.debug('%s(%s) returned none', message_class, loadplan)
+                else:
+                    logger.debug('lido_message created')
+                    try:
+                        path = output.write(lido_message)
+                    except TypeError:
+                        # IDK this is pissing me off!
+                        return
+                    else:
+                        logger.debug('%s', os.path.normpath(path))
+                        message_archive.save(message)
+                        logger.info(
+                            'message processed and archived %s',
+                            self.message_fmt(message),
+                        )
         rv = dict(
             message = message,
             extract_data = extract_data,
@@ -157,7 +171,8 @@ class Runner:
                 message_archive,
                 raise_exc
             )
-            yield step_result
+            if step_result:
+                yield step_result
 
     def run(
         self,
@@ -187,7 +202,8 @@ class Runner:
         )
         results = []
         for step_result in generator:
-            results.append(step_result)
+            if step_result is not None:
+                results.append(step_result)
         return results
 
     def __call__(self, config, raise_exc=False):

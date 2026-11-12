@@ -1,4 +1,8 @@
+import logging
+
 from datetime import datetime
+
+from marshmallow.exceptions import ValidationError
 
 import sable2.schema
 import pistol2.schema
@@ -25,20 +29,32 @@ class PaxDetailSchema:
         self.pistol_from = pistol_from
 
     def load(self, extract_data):
+        logger = logging.getLogger('paxdetail.schema')
         # NOTE: this is faking a marshmallow Schema to make things work with
         #       the current design.
+        if extract_data is None:
+            return
+
         from_ = extract_data['message_from'].lower()
 
         if from_ in self.sable_from:
             # sable
-            schema_data = sable2.schema.LoadPlanSchema().load(extract_data)
+            try:
+                schema_data = sable2.schema.LoadPlanSchema().load(extract_data)
+            except ValidationError:
+                logger.warning('An exception occurred')
+                return
             baggage_mass_field = 'payload'
             cargo_mass_field = 'net_weight'
             baggage_pieces_field = 'uld_count'
 
         elif from_ in self.pistol_from:
             # pistol
-            schema_data = pistol2.schema.LoadPlanSchema().load(extract_data)
+            try:
+                schema_data = pistol2.schema.LoadPlanSchema().load(extract_data)
+            except ValidationError:
+                logger.warning('An exception occurred')
+                return
             baggage_mass_field = 'gross_weight'
             cargo_mass_field = 'revenue_weight'
             baggage_pieces_field = 'uld_count'

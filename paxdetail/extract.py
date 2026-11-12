@@ -1,6 +1,8 @@
 import sable2.extract
 import pistol2.extract
 
+import logging
+
 class Extract:
     """
     Handle extracting data from message for sable or pistol via from address.
@@ -15,12 +17,18 @@ class Extract:
         """
         delegate extract to sable2, pistol2, etc.
         """
+        logger = logging.getLogger('paxdetail')
         from_ = message.from_.lower()
 
         if from_ in self.sable_from:
             return sable2.extract.loadplan_from_message(message)
 
         elif from_ in self.pistol_from:
-            return pistol2.extract.loadplan_from_message(message)
-
-        raise ValueError
+            try:
+                return pistol2.extract.loadplan_from_message(message)
+            except pistol2.extract.PistolExtractError:
+                logger.exception(
+                    'An exception occurred extracting a pistol loadplan from'
+                    ' message=%s',
+                    message,
+                )
