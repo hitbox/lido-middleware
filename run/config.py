@@ -169,33 +169,73 @@ class GraphSource(Source):
         self.schema = schema
 
     def itermessages(self):
+        import logging
         import msal
         import requests
-        app = msal.ConfidentialClientApplication(
-            client_id = self.client_id,
-            authority = self.authority,
-            client_credential = self.secret,
+        from requests.adapters import HTTPAdapter
+        from urllib3.util.retry import Retry
+
+        logger = logging.getLogger('run')
+
+        retry = Retry(
+            total=5,
+            connect=5,
+            read=5,
+            status=5,
+            backoff_factor=1,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods={'GET'},
+            respect_retry_after_header=True,
         )
-        # NOTE: in practice, the checks and loops over in hello_graph_api
-        #       always go to username/password.
-        token_result = app.acquire_token_by_username_password(
-            self.username, self.password, scopes=self.scopes,
-        )
-        access_token = token_result['access_token']
-        # accumulate messages until no nextLink
-        headers = {'Authorization': f'Bearer {access_token}'}
-        endpoint = self.endpoint
-        while True:
-            response = requests.get(endpoint, headers=headers)
-            response.raise_for_status()
-            data = response.json()
-            messages = data['value']
-            if self.schema:
-                messages = self.schema.load(messages, many=True)
-            yield from messages
-            if '@odata.nextLink' not in data:
-                break
-            endpoint = data['@odata.nextLink']
+
+        with requests.Session() as session:
+            session.mount(
+                'https://',
+                HTTPAdapter(max_retries=retry),
+            )
+
+            app = msal.ConfidentialClientApplication(
+                client_id = self.client_id,
+                authority = self.authority,
+                client_credential = self.secret,
+            )
+
+            logger.info('connecting to %s inbox', self.username)
+
+            try:
+                token_result = app.acquire_token_by_username_password(
+                    self.username, self.password, scopes=self.scopes,
+                )
+                access_token = token_result['access_token']
+            except Exception:
+                logger.exception(
+                    'An error occurred connecting to %s',
+                    self.username,
+                )
+                raise
+
+            headers = {'Authorization': f'Bearer {access_token}'}
+            endpoint = self.endpoint
+
+            while True:
+                response = session.get(
+                    endpoint,
+                    headers=headers,
+                    timeout=(10, 60),
+                )
+                response.raise_for_status()
+                data = response.json()
+                messages = data['value']
+
+                if self.schema:
+                    messages = self.schema.load(messages, many=True)
+
+                yield from messages
+
+                if '@odata.nextLink' not in data:
+                    break
+
+                endpoint = data['@odata.nextLink']
 
 
 class MultipleMailBoxSource(Source):
