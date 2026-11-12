@@ -4,6 +4,7 @@ come out of here.
 """
 import argparse
 import json
+import logging
 
 from pprint import pprint
 
@@ -27,6 +28,8 @@ from .regex import souls_onboard_re
 from .regex import space_run
 from .regex import tape_line_re
 
+logger = logging.getLogger(__name__)
+
 class PistolExtractError(ExtractError):
 
     def __init__(self, errmsg, line=None):
@@ -44,7 +47,8 @@ def _position(line):
         if match:
             return match.groupdict()
     else:
-        raise PistolExtractError('error matching position line %r' % line, line)
+        logger.warning('error matching position line %r', line)
+        return
 
 def _weights_and_config_data(lines_iter, color_code):
     """
@@ -62,7 +66,8 @@ def _weights_and_config_data(lines_iter, color_code):
             # found header for weights and other config info
             break
         elif tries == maxtries:
-            raise PistolExtractError('Unable to find weights header line')
+            logger.warning('Unable to find weights header line')
+            return
     # split on column index
     config_header_index = line.index('CONFIG  ')
     weight_lines = []
@@ -76,8 +81,8 @@ def _weights_and_config_data(lines_iter, color_code):
         weight_part = line[:config_header_index].strip()
         config_part = line[config_header_index:].strip()
         if not (weight_part or config_part):
-            raise PistolExtractError(
-                'Unable to parse weight or config parts from line %r' % line, line)
+            logger.warning('Unable to parse weight or config parts from line %r', line)
+            return
         if weight_part:
             weight_lines.append(weight_part)
         if config_part:
@@ -92,27 +97,30 @@ def _weights_and_config_data(lines_iter, color_code):
     for weight_line in weight_lines:
         match = detail_weight_line_re.match(weight_line)
         if not match:
-            raise PistolExtractError(
-                'Unable to parse detail weight line, %r' % weight_line,
+            logger.warning(
+                'Unable to parse detail weight line, %r',
                 weight_line)
+            return
         weights_data.append(match.groupdict())
     # pull other weight lines data
     for other_weight_line in other_weight_lines:
         # normal, original processing one weight name and value pair per line
         match = other_weight_line_re.match(other_weight_line)
         if not match:
-            raise PistolExtractError(
-                'Unable to parse other weight line, %r' % other_weight_line,
+            logger.warning(
+                'Unable to parse other weight line, %r',
                 other_weight_line)
+            return
         weights_data.append(match.groupdict())
     # pull config lines data
     config_data = []
     for config_line in config_lines:
         match = config_line_re.match(config_line)
         if not match:
-            raise PistolExtractError(
-                'Unable to parse aircraft config line, %r' % config_line,
+            logger.warning(
+                'Unable to parse aircraft config line, %r',
                 config_line)
+            return
         config_data.append({k.strip(): v.strip() for k, v in match.groupdict().items()})
     return (weights_data, config_data)
 
@@ -128,8 +136,8 @@ def loadplan_from_lines(lines):
     # extract load planner
     line = next(lines_iter)
     if not line.startswith('LP '):
-        raise PistolExtractError(
-            'Expected LP (load planner) line not found. %r' % line, line)
+        logger.warning("Load planner line not found, expected starts with 'LP ': %s", line)
+        return
     loadplan_data['load_planner'] = line[3:]
 
     # newlines can appear inside, what should be, the load planner line.
@@ -138,16 +146,17 @@ def loadplan_from_lines(lines):
         if line == 'MVT':
             break
         elif tries == maxtries:
-            raise PistolExtractError(
-                'Unable to process LP line, failed looking for MVT line.'
+            logger.warning(
+                'Unable to process LP line, failed looking for MVT line. maxtries=%s, line=%r'
                 % maxtries, line)
+            return
         loadplan_data['load_planner'] += line
 
     line = next(lines_iter)
     match = dense_line_re1.match(line)
     if not match:
-        raise PistolExtractError(
-            'no match first dense line %r' % line, line)
+        logger.warning('no match %r first dense line %r', dense_line_re1, line)
+        return
     loadplan_data.update(match.groupdict())
 
     # ATD: Actual Time of Departure
@@ -160,24 +169,27 @@ def loadplan_from_lines(lines):
             not destination_iata_or_icao_re.match(line[-3:])
             or not destination_iata_or_icao_re.match(line[-4:])
         ):
-            errmsg = f'AD line missing destination station {line!r}'
+            errmsg = f'AD line missing destination station %s'
         else:
-            errmsg = f'unmatched AD line {line!r}'
-        raise PistolExtractError(errmsg, line)
+            errmsg = f'unmatched AD line %s'
+        logger.warning(errmsg, line)
+        return
     loadplan_data.update(match.groupdict())
 
     # this seems to be a summary of total weight and number of ulds
     line = next(lines_iter)
     match = payload_line_re.match(line)
     if not match:
-        raise PistolExtractError('unmatched PL line %r' % line, line)
+        logger.warning('unmatched PL line %r', line)
+        return
     loadplan_data.update(match.groupdict())
 
     # Souls on Board
     line = next(lines_iter)
     match = souls_onboard_re.match(line)
     if not match:
-        raise PistolExtractError('unmatched SOB line %r' % line, line)
+        logger.warning('unmatched SOB line %r', line)
+        return
     loadplan_data.update(match.groupdict())
 
     # NOTOC: optional line
@@ -186,13 +198,15 @@ def loadplan_from_lines(lines):
         line = next(lines_iter)
 
     if not line.startswith('CPM'):
-        raise PistolExtractError('Error, expected CPM', line)
+        logger.warning('Error, expected CPM on line %s', line)
+        return
 
     #  flight number, day, aircraft registration, color code
     line = next(lines_iter)
     match = dense_line_re2.match(line)
     if not match:
-        raise PistolExtractError('no match second dense line %r' % line, line)
+        logger.warning('no match second dense line %r', line)
+        return
     loadplan_data.update(match.groupdict())
 
     # skip past the list of positions and weights
@@ -203,7 +217,8 @@ def loadplan_from_lines(lines):
     # using line from loop above
     match = si_line_re.match(line)
     if not match:
-        raise PistolExtractError('no match SI line %r' % line, line)
+        logger.warning('no match %r SI line %r', si_line_re, line)
+        return
     loadplan_data.update(match.groupdict())
 
     # find tape line
@@ -212,22 +227,23 @@ def loadplan_from_lines(lines):
         if tape_line_re.match(line):
             break
         elif tries == maxtries:
-            raise PistolExtractError(
-                'Unable to find tape line after %s attempts' % maxtries, line)
+            logger.warning('Unable to find tape line after %s attempts, last line %s', maxtries, line)
+            return
 
     # pistol and print meta data
     line = next(lines_iter)
     match = pistol_metadata_re.match(line)
     if not match:
-        raise PistolExtractError(
-            'Unable to parse pistol metadata line %r' % line, line)
+        logger.warning('Unable to parse pistol metadata line %r', line)
+        return
     # pistol_version, computer, print_time_local, print_time_gmt
     loadplan_data.update(match.groupdict())
 
     # redundant info of flight, tail and station
     line = next(lines_iter)
     if not line.startswith('Load Plan '):
-        raise PistolExtractError('Expected "Load Plan " line', line)
+        logger.warning('Expected "Load Plan " line instead %s', line)
+        return
 
     weights_data, config_data = _weights_and_config_data(lines_iter, loadplan_data['color_code'])
     loadplan_data['weights'] = weights_data
@@ -240,8 +256,8 @@ def loadplan_from_lines(lines):
             # good, we are done.
             break
         elif tries == maxtries:
-            raise PistolExtractError(
-                'Unable to find end line after %s attempts' % maxtries, line)
+            logger.warning('Unable to find end line after %s attempts', maxtries, line)
+            return
 
     return loadplan_data
 
@@ -257,9 +273,10 @@ def loadplan_from_message(message):
     Loadplan data from email message. Adds message data too.
     """
     loadplan_data = loadplan_from_text(message.body)
-    loadplan_data['message_to'] = message.to
-    loadplan_data['message_from'] = message.from_
-    return loadplan_data
+    if loadplan_data is not None:
+        loadplan_data['message_to'] = message.to
+        loadplan_data['message_from'] = message.from_
+        return loadplan_data
 
 def cli_from_message(argv=None):
     raise NotImplementedError
