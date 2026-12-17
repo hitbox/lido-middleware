@@ -190,6 +190,7 @@ class LoadPlanSchema(CommonSchemaMixin, Schema):
 
         fac = 2.20462
         if data['all_weights_unit'] in US_STANDARD_UNITS:
+            # convert pounds to KG.
             data['payload_kg'] = data['payload'] / fac
             data['revenue_weight_kg'] = data['revenue_weight'] / fac
         else:
@@ -199,7 +200,7 @@ class LoadPlanSchema(CommonSchemaMixin, Schema):
         return data
 
 
-def get_prefix(*strings):
+def common_prefix(*strings):
     """
     Return common prefix of strings.
     """
@@ -225,7 +226,7 @@ def merge_or_raise(data, key1, key2):
         raise ValidationError(f'key {key2!r} not in data')
     if data[key1] != data[key2]:
         raise ValidationError('values do not match for merge into key %s' % prefix)
-    prefix = get_prefix(key1, key2)
+    prefix = common_prefix(key1, key2)
     if prefix == '':
         raise ValidationError('prefix not found for keys, %r', [key1, key2])
     data[prefix] = data[key1]
