@@ -11,6 +11,7 @@ from pprint import pprint
 from run.exceptions import ExtractError
 
 from .regex import ad_line_re
+from .regex import airline_and_flight_number_re
 from .regex import config_line_re
 from .regex import dense_line_re1
 from .regex import dense_line_re2
@@ -21,11 +22,9 @@ from .regex import main_deck_header
 from .regex import other_weight_line_re
 from .regex import payload_line_re
 from .regex import pistol_metadata_re
-from .regex import position_line_nil_re
-from .regex import position_line_re
 from .regex import si_line_re
 from .regex import souls_onboard_re
-from .regex import space_run
+from .regex import spaces_re
 from .regex import tape_line_re
 
 logger = logging.getLogger(__name__)
@@ -38,18 +37,6 @@ class PistolExtractError(ExtractError):
         super().__init__(errmsg)
 
 
-def _position(line):
-    """
-    Parse a single line of container / pallet distribution.
-    """
-    for line_re in [position_line_nil_re, position_line_re]:
-        match = line_re.match(line)
-        if match:
-            return match.groupdict()
-    else:
-        logger.warning('error matching position line %r', line)
-        return
-
 def _weights_and_config_data(lines_iter, color_code):
     """
     Return weights and configuration data as tuple weights_data, config_data.
@@ -58,10 +45,10 @@ def _weights_and_config_data(lines_iter, color_code):
     maxtries = 1000
     header = ['WGT', 'WGT', 'FWD', 'CG', '%MAC', 'AFT', 'CONFIG']
     # add the color code split exactly like the lines will be
-    header.extend(space_run.split(color_code))
+    header.extend(spaces_re.split(color_code))
     for tries, line in enumerate(lines_iter, start=1):
         # replace runs of spaces with a single space
-        items = space_run.split(line)[:len(header)]
+        items = spaces_re.split(line)[:len(header)]
         if items == header:
             # found header for weights and other config info
             break
@@ -87,7 +74,7 @@ def _weights_and_config_data(lines_iter, color_code):
             weight_lines.append(weight_part)
         if config_part:
             config_lines.append(config_part)
-    # collect other weight lines until start of main deck report
+    # consume other weight lines until start of main deck report
     for line in lines_iter:
         if main_deck_header.match(line):
             break
@@ -147,10 +134,18 @@ def loadplan_from_lines(lines):
             break
         elif tries == maxtries:
             logger.warning(
-                'Unable to process LP line, failed looking for MVT line. maxtries=%s, line=%r'
-                % maxtries, line)
+                'Unable to process LP line, failed looking for MVT line.'
+                ' maxtries=%s, line=%r',
+                maxtries,
+                line,
+            )
             return
         loadplan_data['load_planner'] += line
+    else:
+        logger.warning(
+            'Unable to process LP line, lines exhausted before found, looking for MVT line.'
+        )
+        return
 
     line = next(lines_iter)
     match = dense_line_re1.match(line)
@@ -158,6 +153,18 @@ def loadplan_from_lines(lines):
         logger.warning('no match %r first dense line %r', dense_line_re1, line)
         return
     loadplan_data.update(match.groupdict())
+
+    # Split airline and flight number
+    # NOTE: "company" and "airline" are interchangeable here.
+    company_and_flight_number1 = loadplan_data['company_and_flight_number1']
+    match = airline_and_flight_number_re.match(company_and_flight_number1)
+    if match:
+        loadplan_data.update(match.groupdict())
+    else:
+        logger.warning(
+            'Unable to split line company_and_flight_number1=%s',
+            company_and_flight_number1,
+        )
 
     # ATD: Actual Time of Departure
     # FL171.docx says this is an "Aircraft Registration" section.
@@ -167,11 +174,12 @@ def loadplan_from_lines(lines):
         # try to be specific about not matching
         if (
             not destination_iata_or_icao_re.match(line[-3:])
-            or not destination_iata_or_icao_re.match(line[-4:])
+            and
+            not destination_iata_or_icao_re.match(line[-4:])
         ):
-            errmsg = f'AD line missing destination station %s'
+            errmsg = 'AD line missing destination station %s'
         else:
-            errmsg = f'unmatched AD line %s'
+            errmsg = 'unmatched AD line %s'
         logger.warning(errmsg, line)
         return
     loadplan_data.update(match.groupdict())
@@ -245,7 +253,10 @@ def loadplan_from_lines(lines):
         logger.warning('Expected "Load Plan " line instead %s', line)
         return
 
-    weights_data, config_data = _weights_and_config_data(lines_iter, loadplan_data['color_code'])
+    weights_and_config_data = _weights_and_config_data(lines_iter, loadplan_data['color_code'])
+    if weights_and_config_data is None:
+        raise PistolExtractError('Unable to extract weights and config data')
+    weights_data, config_data = weights_and_config_data
     loadplan_data['weights'] = weights_data
     loadplan_data['aircraft_configurations'] = config_data
 
@@ -256,7 +267,11 @@ def loadplan_from_lines(lines):
             # good, we are done.
             break
         elif tries == maxtries:
-            logger.warning('Unable to find end line after %s attempts', maxtries, line)
+            logger.warning(
+                'Unable to find end line after %s attempts, last line: %r',
+                maxtries,
+                line,
+            )
             return
 
     return loadplan_data
@@ -277,76 +292,6 @@ def loadplan_from_message(message):
         loadplan_data['message_to'] = message.to
         loadplan_data['message_from'] = message.from_
         return loadplan_data
-
-def cli_from_message(argv=None):
-    raise NotImplementedError
-    """
-    Parse PSTL weight and balance message from file.
-    """
-    import argparse
-    import string
-
-    from pathlib import Path
-
-    parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument(
-        'file',
-        nargs = '+',
-        type = Path,
-        help = 'PSTL text file as dumped from email')
-    parser.add_argument(
-        '--strip-email-wrapper',
-        action = 'store_true',
-        help = 'Strip the metadata about what email the text was dumped'
-               ' from--first and last three lines.')
-    parser.add_argument(
-        '--only-ascii',
-        action = 'store_true',
-        help = 'Examine only ascii characters.')
-    parser.add_argument(
-        '--write-errors',
-        type = Path,
-        metavar = 'DIR',
-        help = 'Write errors to files in given directory. Must exist and not be'
-               ' in the input files dir.')
-    args = parser.parse_args(argv)
-
-    if args.write_errors:
-        if not args.write_errors.exists():
-            parser.error('error output must exist')
-        for path in args.file:
-            if path.parent == args.write_errors:
-                parser.error('error output must not be same dir as any file')
-
-    error_bucket = []
-    for path in args.file:
-        with open(path) as f:
-            text = f.read()
-            if args.strip_email_wrapper:
-                lines = text.splitlines()
-                text = '\n'.join(lines[3:-3])
-            if args.only_ascii:
-                text = ''.join(c for c in text if c in string.printable)
-            try:
-                loadplan_from_text(text)
-            except Exception as e:
-                error_bucket.append((path, e, text))
-
-    if error_bucket:
-        if args.write_errors:
-            for path, e, text in error_bucket:
-                msg = str(e)
-                outpath = args.write_errors / path.name
-                with open(outpath, 'w') as outf:
-                    outf.write('from: ' + str(path) + '\n')
-                    outf.write(msg + '\n')
-                    outf.write(text)
-        else:
-            for path, e, text in error_bucket:
-                print(path)
-                print(text)
-                print(e)
-        print('%s errors' % len(error_bucket))
 
 def cli_from_text(source):
     """
@@ -376,8 +321,7 @@ def main(argv=None):
     sp = subparsers.add_parser('from_json', help=cli_from_json.__doc__)
     sp.add_argument('source')
     sp.set_defaults(func=cli_from_json)
-    # from_message
-    sp = subparsers.add_parser('from_message')
+
     args = parser.parse_args(argv)
 
     func = args.func
