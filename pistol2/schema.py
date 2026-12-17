@@ -135,7 +135,7 @@ class LoadPlanSchema(CommonSchemaMixin, Schema):
     company = String()
     airline_designator = String(validate=Length(max=3))
     flight_number = Integer(validate=Range(max=MAXFIVEDIGITS))
-    operational_suffix = String(missing='', validate=OneOf(string.ascii_uppercase))
+    operational_suffix = String(load_default='', validate=OneOf(string.ascii_uppercase))
     aircraft_registration = String()
     actual_departure_time = Time(allow_none=True, format='%H%M')
 
@@ -157,9 +157,9 @@ class LoadPlanSchema(CommonSchemaMixin, Schema):
     weights = List(Nested(WeightSchema))
     aircraft_configurations = List(Nested(AircraftConfigSchema))
 
-    actual_takeoff_fuel = Integer(missing=0, validate=Range(max=MAXSIXDIGITS))
-    actual_zero_fuel_weight = Integer(missing=0, validate=Range(max=MAXSIXDIGITS))
-    center_of_gravity = Float(data_key='cg_percent_mac', missing=None)
+    actual_takeoff_fuel = Integer(load_default=0, validate=Range(max=MAXSIXDIGITS))
+    actual_zero_fuel_weight = Integer(load_default=0, validate=Range(max=MAXSIXDIGITS))
+    center_of_gravity = Float(data_key='cg_percent_mac', load_default=None)
     dry_operating_weight = Integer(validate=Range(max=MAXSIXDIGITS))
     cargo_weight = Integer()
     revenue_weight = Integer()
