@@ -224,9 +224,9 @@ def merge_or_raise(data, key1, key2):
         raise ValidationError(f'key {key1!r} not in data')
     if key2 not in data:
         raise ValidationError(f'key {key2!r} not in data')
+    prefix = common_prefix(key1, key2)
     if data[key1] != data[key2]:
         raise ValidationError('values do not match for merge into key %s' % prefix)
-    prefix = common_prefix(key1, key2)
     if prefix == '':
         raise ValidationError('prefix not found for keys, %r', [key1, key2])
     data[prefix] = data[key1]
