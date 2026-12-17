@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .config import pyfile_config
-from .run import run
+from .run import Runner
 
 def main(argv=None):
     """
@@ -30,11 +30,13 @@ def main(argv=None):
 
     conf = pyfile_config(args.config_pyfile)
 
+    runner = Runner()
+
     if args.shell:
         code.interact(local=conf)
     else:
         try:
-            run(conf, raise_exc=args.raise_exc)
+            runner.run_from_config(conf, raise_exc=args.raise_exc)
         except:
             if args.raise_exc:
                 raise

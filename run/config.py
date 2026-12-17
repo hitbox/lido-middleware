@@ -7,6 +7,8 @@ from abc import abstractmethod
 
 from utils import _resolve
 
+from lido import LIDOWeightBalanceMessage
+
 class Source(ABC):
     """
     Produce messages from something.
@@ -27,6 +29,9 @@ class Output(ABC):
 
     @abstractmethod
     def write(self, lido_message):
+        """
+        Write the message. Raise for failure.
+        """
         raise NotImplementedError
 
 
@@ -70,6 +75,9 @@ class GlobSource(Source):
     def __init__(self, pathname):
         self.pathname = pathname
 
+    def __repr__(self):
+        return f'{self.__class__.__name__}(pathname={self.pathname})'
+
     def iterfilenames(self):
         from glob import glob
         for fn in glob(self.pathname):
@@ -93,6 +101,9 @@ class PickleSource(Source):
 
     def __init__(self, pathname):
         self.pathname = pathname
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}(pathname={self.pathname})'
 
     def itermessages(self):
         import pickle
@@ -133,6 +144,9 @@ class IMAPMailBoxSource(Source):
         self.fetch_limit = fetch_limit
         self.reverse = reverse
 
+    def __repr__(self):
+        return f'{self.__class__.__name__}(host={self.host}, username={self.username})'
+
     def itermessages(self):
         from imap_tools import MailBox
         with MailBox(self.host) as mailbox:
@@ -167,6 +181,9 @@ class GraphSource(Source):
         self.password = password
         self.endpoint = endpoint
         self.schema = schema
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}(username={self.username})'
 
     def itermessages(self):
         import logging
@@ -206,6 +223,8 @@ class GraphSource(Source):
                 token_result = app.acquire_token_by_username_password(
                     self.username, self.password, scopes=self.scopes,
                 )
+                if 'access_token' not in token_result:
+                    raise KeyError(f'access_token missing from {token_result=}')
                 access_token = token_result['access_token']
             except Exception:
                 logger.exception(
@@ -249,6 +268,9 @@ class MultipleMailBoxSource(Source):
         """
         self.sources = sources
 
+    def __repr__(self):
+        return ', '.join(map(repr, self.sources))
+
     def itermessages(self):
         for source in self.sources:
             yield from source.itermessages()
@@ -258,6 +280,9 @@ class PassMessageFilter(MessageFilter):
     """
     Always true message filter.
     """
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}()'
 
     def filter(self, message):
         """
@@ -286,6 +311,9 @@ class SHA1HexArchiveFilter(MessageFilter):
     def __init__(self, path):
         self.path = path
 
+    def __repr__(self):
+        return f'{self.__class__.__name__}(path={self.path})'
+
     def filter(self, hexdigest):
         from pathlib import Path
         if not Path(self.path).exists():
@@ -304,6 +332,9 @@ class ArchiveMessageFilter(MessageFilter):
     def __init__(self, archive, subject=None):
         self.archive = archive
         self.subject = subject
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}(archive={self.archive}, subject={self.subject})'
 
     def filter(self, message):
         """
@@ -336,7 +367,11 @@ class GraphArchiveMessageFilter(
     def __init__(self, archive, subject=None):
         self.archive = archive
         self.subject = subject
+        # Set to avoid reading/writing to archive until necessary.
         self.archived = None
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}(archive={self.archive}, subject={self.subject})'
 
     def save(self, message):
         sha1 = self.hash_message(message)
@@ -380,8 +415,14 @@ class StreamOutput(Output):
             stream = sys.stderr
         self.stream = stream
 
+    def __repr__(self):
+        return f'{self.__class__.__name__}(stream={self.stream})'
+
     def write(self, lido_message):
+        import logging
+        logger = logging.getLogger('run.config.StreamOutput')
         self.stream.write(str(lido_message))
+        logger.debug('output: %s', self.stream)
 
 
 class NullOutput(Output):
@@ -393,6 +434,9 @@ class NullOutput(Output):
         self.pathfmt = pathfmt
         self.mode = mode
         self.preprocessor = preprocessor
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}(pathfmt={self.pathfmt}, mode={self.mode}, preprocessor={self.preprocessor})'
 
     def get_path(self, lido_message):
         context = dict(
@@ -419,7 +463,12 @@ class FileOutput(Output):
         self.mode = mode
         self.preprocessor = preprocessor
 
+    def __repr__(self):
+        return f'{self.__class__.__name__}(pathfmt={self.pathfmt}, mode={self.mode}, preprocessor={self.preprocessor})'
+
     def write(self, lido_message):
+        import logging
+        logger = logging.getLogger('run.config.FileOutput')
         try:
             context = dict(
                 lidomsg = lido_message,
@@ -433,6 +482,7 @@ class FileOutput(Output):
             path = self.pathfmt.format(**context)
             with open(path, self.mode) as fp:
                 fp.write(self.preprocessor(lido_message))
+            logger.debug('output: %s', path)
             return path
 
 
@@ -457,9 +507,15 @@ class FileSystemArchive(MessageArchive):
     def __init__(self, path):
         self.path = path
 
+    def __repr__(self):
+        return f'{self.__class__.__name__}(path={self.path})'
+
     def write(self, payload):
+        import logging
+        logger = logging.getLogger('run.config.FileOutput')
         with open(self.path, 'a') as archive_file:
             archive_file.write(payload)
+        logger.debug('output: %s', self.path)
 
 
 class SHA1MessageArchive(FileSystemArchive):
@@ -504,6 +560,7 @@ class PassSHA1GraphMessageArchive(
     """
 
     def write(self, hashed_payload):
+        # not part of the interface for this subclass?
         pass
 
     def save(self, message):
@@ -512,56 +569,65 @@ class PassSHA1GraphMessageArchive(
 
 class RunConfig:
 
-    def __init__(self, source, message_processor, schema_class, output):
+    def __init__(
+        self,
+        source,
+        message_processor,
+        schema_class,
+        message_filter,
+        output,
+        message_archive,
+        message_class = LIDOWeightBalanceMessage,
+        raise_exc = False,
+        airline_mapping = None,
+    ):
+        """
+        :param source: 
+            Object with itermessages func to produce messages from some source.
+        :param message_filter: 
+            Object with filter method to boolean to keep (True) or discard
+            (False) messages from source.
+        :param message_processor: 
+            Callable to extract data from messages.
+        :param schema_class:
+            Load load plan data from the data extractor message_processor.
+        :param output: 
+            Object with write method to produce some kind of output.
+        :param message_archive: 
+            Object with save method to mark a message successfully processed.
+            The source object should use this to avoid duplicates.
+        :param message_class: 
+            Class or other callable to make lido message for
+            output.write(lido_message).
+        :param raise_exc = False:
+            Let ExtractError, MarshmallowError, and ExtradataError exception
+            raise, instead of just logging.
+        :param airline_mapping:
+            Override extradata.aircraftregistration mapping.
+        """
         self.source = source
-        self.message_processor = message_processor
         self.schema_class = schema_class
+        self.message_filter = message_filter
+        self.message_processor = message_processor
         self.output = output
+        self.message_archive = message_archive
+        self.message_class = message_class
+        self.raise_exc = raise_exc
+        self.airline_mapping = airline_mapping
 
+    def __repr__(self):
+        objects = [
+            self.source,
+            self.schema_class,
+            self.message_filter,
+            self.message_processor,
+            self.output,
+            self.message_archive,
+            self.message_class,
+            self.raise_exc,
+        ]
+        return ''.join(map(repr, objects))
 
-def file_config(config_processor_or_file, defaults=None):
-    import configparser
-
-    if isinstance(config_processor_or_file, configparser.RawConfigParser):
-        cp = config_processor_or_file
-    else:
-        cp = configparser.ConfigParser(defaults)
-        fn = config_processor_or_file
-        if hasattr(fn, 'readline'):
-            cp.read_file(fn)
-        else:
-            cp.read(fn)
-
-    run_section = cp['run']
-
-    # source
-    source_section = cp['source_' + run_section['source']]
-    source_class = _resolve(source_section['class'])
-    source_args = eval(source_section['args'])
-    source_kwargs = source_section.get('kwargs', {})
-    source = source_class(*source_args, **source_kwargs)
-
-    # filter
-    message_filter = run_section['message_filter']
-    if message_filter != 'None':
-        message_filter_section = cp['message_filter_' + message_filter_]
-        raise NotImplementedError
-
-    message_processor = _resolve(run_section['message_processor'])
-    schema_class = _resolve(run_section['schema_class'])
-    output_section = cp['output_' + run_section['output']]
-    output_class = _resolve(output_section['class'])
-    output_args = eval(output_section['args'])
-    output = output_class(*output_args)
-
-    runconfig = RunConfig(
-        source = source,
-        message_processor = message_processor,
-        schema_class = schema_class,
-        output = output,
-    )
-
-    return runconfig
 
 def pyfile_config(path):
     """
@@ -569,14 +635,14 @@ def pyfile_config(path):
 
     :param path: path to python file.
     """
-    d = types.ModuleType("config")
-    d.__file__ = path
+    module = types.ModuleType("config")
+    module.__file__ = path
     with open(path, mode="rb") as config_file:
-        exec(compile(config_file.read(), path, "exec"), d.__dict__)
+        exec(compile(config_file.read(), path, "exec"), module.__dict__)
 
-    config = {}
-    for key in dir(d):
+    config_kwargs = {}
+    for key in dir(module):
         if key.isupper():
-            config[key] = getattr(d, key)
+            config_kwargs[key.lower()] = getattr(module, key)
 
-    return config
+    return RunConfig(**config_kwargs)

@@ -39,43 +39,25 @@ class Runner:
         logger.debug(
             'extradata.aircraftregistration configured with %s', mapping)
 
-    def process_message(
-        self,
-        message,
-        message_processor,
-        schema,
-        message_class,
-        output,
-        message_archive,
-        raise_exc,
-    ):
+    def process_message(self, message, config):
         logger.debug('processing message %s', self.message_fmt(message))
         # return values
-        extract_data = None
-        loadplan = None
-        lido_message = None
-        path = None
-        errors = dict(
-            marshmallow_error = None,
-            extract_error = None,
-        )
         try:
-            extract_data = message_processor(message)
+            extract_data = config.message_processor(message)
             if extract_data is None:
                 logger.debug('extra_data is None for message=%s', message)
                 return
         except ExtractError as e:
-            if raise_exc:
+            if config.raise_exc:
                 raise
             logger.exception(e)
         else:
             logger.debug('extract_data: %s', extract_data)
             try:
-                loadplan = schema.load(extract_data)
+                loadplan = config.schema.load(extract_data)
             except MarshmallowError as marshmallow_error:
-                if raise_exc:
+                if config.raise_exc:
                     raise
-                errors['marshmallow_error'] = marshmallow_error
                 logger.exception(marshmallow_error)
                 if hasattr(marshmallow_error, 'messages'):
                     log_marshmallow_error(marshmallow_error, logger.error)
@@ -83,7 +65,6 @@ class Runner:
                 if raise_exc:
                     raise
                 logger.exception('An exception occurred')
-                errors['extract_error'] = extract_error
             else:
                 logger.debug('loadplan loaded from schema')
                 lido_message = message_class(loadplan)
@@ -92,127 +73,45 @@ class Runner:
                 else:
                     logger.debug('lido_message created')
                     try:
-                        path = output.write(lido_message)
+                        output.write(lido_message)
                     except TypeError:
                         # IDK this is pissing me off!
                         return
                     else:
-                        logger.debug('%s', os.path.normpath(path))
                         message_archive.save(message)
                         logger.info(
                             'message processed and archived %s',
                             self.message_fmt(message),
                         )
-        rv = dict(
-            message = message,
-            extract_data = extract_data,
-            loadplan = loadplan,
-            lido_message = lido_message,
-            output = output,
-            path = path,
-            **errors,
-        )
-        return rv
 
-    def from_config(self, config, raise_exc):
+    def run_from_config(self, config):
         """
         Normal run as configured from Python file.
         """
-        airline_mapping = config.get('AIRCRAFT_REGISTRATION_AIRLINE_MAPPING')
-        source = config['SOURCE']
-        schema_class = config['SCHEMA_CLASS']
-        message_filter = config['MESSAGE_FILTER']
-        message_processor = config['MESSAGE_PROCESSOR']
-        output = config['OUTPUT']
-        message_archive = config['MESSAGE_ARCHIVE']
-        message_class = config.get('MESSAGE_CLASS', LIDOWeightBalanceMessage)
-        raise_exc = config.get('RAISE_EXC', raise_exc)
-        rv = self.run(
-            source,
-            schema_class,
-            message_filter,
-            message_processor,
-            output,
-            message_archive,
-            message_class,
-            raise_exc,
-            airline_mapping = airline_mapping,
-        )
-        return rv
+        self.run(config)
 
-    def run_stepped(
-        self,
-        source,
-        schema_class,
-        message_filter,
-        message_processor,
-        output,
-        message_archive,
-        message_class,
-        raise_exc,
-        airline_mapping = None,
-    ):
+    def run_stepped(self, config):
         """
         Run in steps with explicitly passed values for use in apps that want this control.
         """
-        if airline_mapping:
-            self.process_aircraft_registration_airline_mapping(airline_mapping)
-        schema = schema_class()
-        for message in source.itermessages():
-            if not message_filter.filter(message):
+        schema = config.schema_class()
+        for message in config.source.itermessages():
+            if not config.message_filter.filter(message):
                 logger.info('message excluded by filter: %s', self.message_fmt(message))
                 continue
-            step_result = self.process_message(
-                message,
-                message_processor,
-                schema,
-                message_class,
-                output,
-                message_archive,
-                raise_exc
-            )
+            step_result = self.process_message(message, config)
             if step_result:
                 yield step_result
 
-    def run(
-        self,
-        source,
-        schema_class,
-        message_filter,
-        message_processor,
-        output,
-        message_archive,
-        message_class,
-        raise_exc,
-        airline_mapping = None,
-    ):
+    def run(self, config):
         """
         Full run return list of results with explicitly passed in objects.
         """
-        generator = self.run_stepped(
-            source,
-            schema_class,
-            message_filter,
-            message_processor,
-            output,
-            message_archive,
-            message_class,
-            raise_exc,
-            airline_mapping = airline_mapping,
-        )
+        if config.airline_mapping:
+            self.process_aircraft_registration_airline_mapping(config.airline_mapping)
+        generator = self.run_stepped(config)
         results = []
         for step_result in generator:
             if step_result is not None:
                 results.append(step_result)
         return results
-
-    def __call__(self, config, raise_exc=False):
-        """
-        A single run--download, filter, process and write (file) for the LIDO
-        messaging system to consume.
-        """
-        # __call__ should remain like the `def run` func was.
-        # TODO: pushing airline mapping config down into one function
-        return self.from_config(config, raise_exc)
-
-run = Runner()
