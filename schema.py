@@ -134,37 +134,21 @@ class MessageSchema(Schema):
 
     @marshmallow.post_load
     def make_like_imap_email(self, data, **kwargs):
-        class EmailLike:
-
-            def __init__(self, from_, to, subject, date, body, attachments):
-                self.from_ = from_
-                self.to = to
-                self.subject = subject
-                self.date = date
-                self.body = body
-                self.attachments = attachments
-
-            def dict_for_json(self):
-                return dict(
-                    from_ = self.from_,
-                    to = self.to,
-                    subject = self.subject,
-                    date = self.date.isoformat(),
-                    body = self.body,
-                    # some attachments are pdf, ignore their encoding errors
-                    attachments = [a.payload.decode("utf8", "ignore") for a in self.attachments],
-                )
-
+        from imap_compat import EmailLike
 
         # 2026-06-04: on email_address dict came in missing 'address'.
-        to = []
+        to_addresses = []
         for to_data in data['toRecipients']:
-            if 'email_address' in to_data:
-                if 'address' in to_data['email_address']:
-                    to.append(to_data['email_address']['address'])
+            if (
+                'email_address' in to_data
+                and
+                'address' in to_data['email_address']
+            ):
+                to_addresses.append(to_data['email_address']['address'])
+
         email_like = EmailLike(
             from_ = data['sender']['email_address']['address'],
-            to = to,
+            to = to_addresses,
             subject = data['subject'],
             date = data['received_datetime'],
             body = data['body']['content'],
