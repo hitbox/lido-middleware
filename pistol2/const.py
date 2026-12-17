@@ -18,11 +18,11 @@ VALID_OTHER_WEIGHT_NAMES = [
 ]
 
 VALID_CONFIG_NAME_PATTERNS = [
-    'Cargo Wt',
-    'Main Deck Wt',
-    'Belly Wt',
-    'Revenue Wt',
-    'Fwd[A-Z\d/ ]+',
-    'Aft [A-Z\d/ ]+',
-    'ACM {2,}\d',
+    r'Cargo Wt',
+    r'Main Deck Wt',
+    r'Belly Wt',
+    r'Revenue Wt',
+    r'Fwd[A-Z\d/ ]+',
+    r'Aft [A-Z\d/ ]+',
+    r'ACM {2,}\d',
 ]
