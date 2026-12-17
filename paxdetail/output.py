@@ -41,5 +41,37 @@ class PAXDetailOutput:
         return self.xml_template.render(**self.schema_data)
 
 
+class MovementOutput:
+    """
+    Create MVT output as described in ticket #132157
+    """
+
+    xml_template = Template(dedent("""\
+    <?xml version="1.0" encoding="UTF-8"?>
+    <paxDetail xmlns="http://www.lsb.de/apc/ops/paxDetail">
+        <legId>
+            <carrier>GB</carrier>
+            <flightNumber>1234</flightNumber>
+            <dayOfOrigin>20260917</dayOfOrigin>
+            <departureAirport>CVG</departureAirport>
+            <counter>0</counter>
+        </legId>
+        <deadloadBooked>
+            <cargoMass>1200</cargoMass>
+            <cargoVolume>8</cargoVolume>
+            <baggageMass>350</baggageMass>
+            <baggagePieces>42</baggagePieces>
+            <mailMass>200</mailMass>
+        </deadloadBooked>
+        <deadloadFlown>
+            <cargoMass>1150</cargoMass>
+            <cargoVolume>7</cargoVolume>
+            <baggageMass>330</baggageMass>
+            <baggagePieces>40</baggagePieces>
+            <mailMass>180</mailMass>
+        </deadloadFlown>
+    </paxDetail>"""))
+
+
 def make_xml(schema_data):
     return PAXDetailOutput(schema_data)
