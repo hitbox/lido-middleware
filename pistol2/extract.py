@@ -309,7 +309,7 @@ def cli_from_json(source):
 
 def main(argv=None):
     """
-    Commands for processing email body or whole email messages.
+    Extract/scrape PSTL W/B data from email body or whole email messages.
     """
     parser = argparse.ArgumentParser(description=main.__doc__)
     subparsers = parser.add_subparsers(required=True)
